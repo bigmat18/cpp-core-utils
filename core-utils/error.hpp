@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <stacktrace>
 #include <string>
 #include <expected>
+#include <type_traits>
 
 #include "logging.hpp"
 
@@ -34,6 +36,7 @@ private:
 template<typename T>
 using Result = std::expected<T, Error>;
 
+// Create Error
 #define ERROR(msg, code, ...)                                                  \
     do {                                                                       \
         ::core::logging::error(                                                \
@@ -42,6 +45,8 @@ using Result = std::expected<T, Error>;
         return ::core::Error::create((msg), (code));                           \
     } while (0)
 
+
+// Try expr, if not true return error
 #define REQUIRE(expr, msg, code, ...)                                          \
     do {                                                                       \
         if (!(expr)) [[unlikely]] {                                            \
@@ -49,6 +54,8 @@ using Result = std::expected<T, Error>;
         }                                                                      \
     } while (false)
 
+
+// Try to unwrap std::expected to value, otherwise PROPAGATE
 #define TRY(expr)                                                              \
     ({                                                                         \
         auto _res = (expr);                                                    \
@@ -58,6 +65,8 @@ using Result = std::expected<T, Error>;
         std::move(_res).value();                                               \
     })
 
+
+// Try to unwrap std::expected to value, otherwise EXIT
 #define UNWRAP(expr)                                                                                                \
     ({                                                                                                              \
         auto _res = (expr);                                                                                         \
@@ -90,3 +99,27 @@ using Result = std::expected<T, Error>;
         std::move(_res).value();                                                                                    \
     })
 }
+
+
+// From exception to monadic
+template<typename Fn, typename ...Args>
+inline auto EX_TO_MON(Fn&& fn, Args&& ...args) -> core::Result<std::invoke_result_t<Fn, Args...>> {
+    try {
+        return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+    } catch (const std::exception& ex) {
+        ERROR(ex.what(), -1); 
+    } catch (...) {
+        ERROR("Unknown error", -1);
+    }
+}
+
+
+// From monadic to exception
+#define MON_TO_EX(expr, exception)                                             \
+    do {                                                                       \
+        auto _res = (expr);                                                    \
+        if (!_res.has_value()) [[unlikely]] {                                  \
+            const auto& _err = _res.error();                                   \
+            throw exception(_err.message);                                     \
+        }                                                                      \
+    } while(0)
