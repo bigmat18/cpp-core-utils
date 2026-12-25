@@ -71,7 +71,7 @@ static inline void assert(
 
 #else
 
-#define massert(condition, message, ...) ((void)0)
+#define massert(condition, message, ...) (condition)
 
 #endif // !NDEBUG
 
