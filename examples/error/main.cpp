@@ -40,7 +40,7 @@ int main() {
     std::println("{}", recovered_service);
 
     try {
-        MON_TO_EX(initialize_service("192.168.1.1", 99997), std::invalid_argument);
+        MON_TO_EX<std::invalid_argument>(initialize_service("192.168.1.1", 99997));
     } catch (const std::invalid_argument& ex) {
         std::println("Exception: {}", ex.what());
     }

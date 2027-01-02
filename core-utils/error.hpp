@@ -1,9 +1,11 @@
 #pragma once
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <stacktrace>
 #include <string>
 #include <expected>
+#include <stdexcept>
 #include <type_traits>
 
 #include "logging.hpp"
@@ -14,7 +16,7 @@ class Error {
 
 public:
     std::string message;
-    uint32_t error_code;
+    int32_t error_code;
     std::stacktrace trace = std::stacktrace::current(1);
 
     Error(Error&&) noexcept = default;
@@ -22,14 +24,14 @@ public:
     Error(const Error&) = default;
     Error& operator=(const Error&) = default;
 
-    [[nodiscard]] static inline auto create(std::string msg, uint32_t code) {
+    [[nodiscard]] static inline auto create(std::string msg, int32_t code) {
         return std::unexpected(Error(std::move(msg), code));
     }
 
 private:
     Error() = delete;
 
-    explicit Error(std::string msg, uint32_t code)
+    explicit Error(std::string msg, int32_t code)
         : message(std::move(msg)), error_code(code) {}
 };
 
@@ -104,10 +106,16 @@ using Result = std::expected<T, Error>;
 // From exception to monadic
 template<typename Fn, typename ...Args>
 inline auto EX_TO_MON(Fn&& fn, Args&& ...args) -> core::Result<std::invoke_result_t<Fn, Args...>> {
+    using R = std::invoke_result_t<Fn, Args...>;
     try {
-        return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+        if constexpr (std::is_void_v<R>) {
+            std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+            return core::Result<R>{};
+        } else {
+            return std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+        }
     } catch (const std::exception& ex) {
-        ERROR(ex.what(), -1); 
+        ERROR(ex.what(), -1);
     } catch (...) {
         ERROR("Unknown error", -1);
     }
@@ -115,11 +123,12 @@ inline auto EX_TO_MON(Fn&& fn, Args&& ...args) -> core::Result<std::invoke_resul
 
 
 // From monadic to exception
-#define MON_TO_EX(expr, exception)                                             \
-    do {                                                                       \
-        auto _res = (expr);                                                    \
-        if (!_res.has_value()) [[unlikely]] {                                  \
-            const auto& _err = _res.error();                                   \
-            throw exception(_err.message);                                     \
-        }                                                                      \
-    } while(0)
+template<typename Ex = std::runtime_error, typename T>
+inline T MON_TO_EX(core::Result<T> res) {
+    if (!res.has_value()) [[unlikely]] {
+        throw Ex(res.error().message);
+    }
+    if constexpr (!std::is_void_v<T>) {
+        return std::move(res).value();
+    }
+}
